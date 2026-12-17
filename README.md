@@ -6,6 +6,6 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/IdentitySpoof.lua"))()
 ```
 
-Clean dark UI · fully rounded · smooth open/close · key expiry live timer  
+Premium glassmorphism UI · purple neon accents · real Roblox limited thumbnails · live key expiry  
 Key link: `https://work.ink/3fjA/over`  
 RightControl / Insert to toggle
