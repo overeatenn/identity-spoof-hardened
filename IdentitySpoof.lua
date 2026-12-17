@@ -31,7 +31,6 @@ local EquippedLimiteds = {}
 local KeyExpiresAt = nil
 local ThumbnailCache = {}
 
--- premium palette
 local C = {
     bg        = Color3.fromRGB(12, 12, 18),
     surface   = Color3.fromRGB(18, 18, 28),
@@ -280,6 +279,13 @@ local function destroyOld()
         for _, name in ipairs({"SpoofMarketplace", "SpoofKeyGate", "OverSpoof", "OverSpoofKey"}) do
             local old = CoreGui:FindFirstChild(name)
             if old then old:Destroy() end
+            pcall(function()
+                local pg = LocalPlayer:FindFirstChild("PlayerGui")
+                if pg then
+                    local o2 = pg:FindFirstChild(name)
+                    if o2 then o2:Destroy() end
+                end
+            end)
         end
     end)
 end
@@ -291,26 +297,38 @@ local function createKeyGate(onSuccess)
     KeyGui.ResetOnSpawn = false
     KeyGui.IgnoreGuiInset = true
     KeyGui.DisplayOrder = 1000
-    pcall(function() KeyGui.Parent = CoreGui end)
-    if not KeyGui.Parent then KeyGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+    KeyGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local okParent = pcall(function()
+        if gethui then
+            KeyGui.Parent = gethui()
+        else
+            KeyGui.Parent = CoreGui
+        end
+    end)
+    if not okParent or not KeyGui.Parent then
+        pcall(function() KeyGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end)
+    end
+    if not KeyGui.Parent then
+        KeyGui.Parent = LocalPlayer.PlayerGui
+    end
+    print("[OVERSPOOF] key gate parent:", KeyGui.Parent and KeyGui.Parent.Name)
 
     local Frame = Instance.new("Frame")
     Frame.Size = UDim2.new(0, 380, 0, 310)
     Frame.Position = UDim2.new(0.5, -190, 0.5, -155)
     Frame.BackgroundColor3 = C.bg
     Frame.BorderSizePixel = 0
-    Frame.BackgroundTransparency = 1
+    Frame.BackgroundTransparency = 0
+    Frame.Visible = true
     Frame.Parent = KeyGui
     Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 18)
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = C.glow
     stroke.Thickness = 1.5
-    stroke.Transparency = 1
+    stroke.Transparency = 0.3
     stroke.Parent = Frame
-
-    tween(Frame, {BackgroundTransparency = 0}, 0.4)
-    tween(stroke, {Transparency = 0.3}, 0.4)
 
     local Title = Instance.new("TextLabel")
     Title.Size = UDim2.new(1, -40, 0, 30)
@@ -417,8 +435,6 @@ local function createKeyGate(onSuccess)
                 Status.Text = "unlocked"
                 Status.TextColor3 = C.success
                 task.wait(0.4)
-                tween(Frame, {BackgroundTransparency = 1}, 0.25)
-                task.wait(0.25)
                 KeyGui:Destroy()
                 onSuccess()
             else
@@ -438,8 +454,22 @@ local function buildMainUI()
     ScreenGui.ResetOnSpawn = false
     ScreenGui.IgnoreGuiInset = true
     ScreenGui.DisplayOrder = 999
-    pcall(function() ScreenGui.Parent = CoreGui end)
-    if not ScreenGui.Parent then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local okParent = pcall(function()
+        if gethui then
+            ScreenGui.Parent = gethui()
+        else
+            ScreenGui.Parent = CoreGui
+        end
+    end)
+    if not okParent or not ScreenGui.Parent then
+        pcall(function() ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end)
+    end
+    if not ScreenGui.Parent then
+        ScreenGui.Parent = LocalPlayer.PlayerGui
+    end
+    print("[OVERSPOOF] main ui parent:", ScreenGui.Parent and ScreenGui.Parent.Name)
 
     local Main = Instance.new("Frame")
     Main.Size = UDim2.new(0, 400, 0, 580)
@@ -447,18 +477,16 @@ local function buildMainUI()
     Main.BackgroundColor3 = C.bg
     Main.BorderSizePixel = 0
     Main.ClipsDescendants = true
-    Main.BackgroundTransparency = 1
+    Main.BackgroundTransparency = 0
+    Main.Visible = true
     Main.Parent = ScreenGui
     Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 18)
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = C.glow
     stroke.Thickness = 1.5
-    stroke.Transparency = 1
+    stroke.Transparency = 0.35
     stroke.Parent = Main
-
-    tween(Main, {BackgroundTransparency = 0}, 0.4)
-    tween(stroke, {Transparency = 0.35}, 0.4)
 
     local Header = Instance.new("Frame")
     Header.Size = UDim2.new(1, 0, 0, 56)
@@ -994,8 +1022,6 @@ local function buildMainUI()
 
     CloseBtn.MouseButton1Click:Connect(function()
         UIVisible = false
-        tween(Main, {BackgroundTransparency = 1}, 0.2)
-        task.wait(0.2)
         Main.Visible = false
     end)
 
@@ -1003,15 +1029,7 @@ local function buildMainUI()
         if gp then return end
         if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert then
             UIVisible = not UIVisible
-            if UIVisible then
-                Main.Visible = true
-                Main.BackgroundTransparency = 1
-                tween(Main, {BackgroundTransparency = 0}, 0.25)
-            else
-                tween(Main, {BackgroundTransparency = 1}, 0.2)
-                task.wait(0.2)
-                Main.Visible = false
-            end
+            Main.Visible = UIVisible
         end
     end)
 
@@ -1019,16 +1037,31 @@ local function buildMainUI()
     print("[OVERSPOOF] unlocked — RightControl / Insert")
 end
 
-if getgenv()[KEY_STORAGE] then
-    local stillValid, _, expires = validateToken(getgenv()[KEY_STORAGE])
-    if stillValid then
-        KeyExpiresAt = expires or (getgenv()[KEY_DATA] and getgenv()[KEY_DATA].expires)
-        buildMainUI()
-    else
-        getgenv()[KEY_STORAGE] = nil
-        getgenv()[KEY_DATA] = nil
-        createKeyGate(buildMainUI)
+print("[OVERSPOOF] loading...")
+
+local function boot()
+    local ok, err = pcall(function()
+        if getgenv()[KEY_STORAGE] then
+            KeyExpiresAt = getgenv()[KEY_DATA] and getgenv()[KEY_DATA].expires
+            buildMainUI()
+            task.spawn(function()
+                local stillValid, _, expires = validateToken(getgenv()[KEY_STORAGE])
+                if stillValid then
+                    KeyExpiresAt = expires or KeyExpiresAt
+                    getgenv()[KEY_DATA] = {expires = KeyExpiresAt}
+                else
+                    getgenv()[KEY_STORAGE] = nil
+                    getgenv()[KEY_DATA] = nil
+                end
+            end)
+        else
+            createKeyGate(buildMainUI)
+        end
+    end)
+    if not ok then
+        warn("[OVERSPOOF] boot error:", err)
+        pcall(createKeyGate, buildMainUI)
     end
-else
-    createKeyGate(buildMainUI)
 end
+
+boot()
