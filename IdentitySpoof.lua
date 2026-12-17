@@ -12,13 +12,10 @@ getgenv().SpoofConfig = getgenv().SpoofConfig or {
 
 -- ─────────────────────────────────────────
 -- KEY SYSTEM (work.ink real validation)
--- 1. Create a link in work.ink dashboard with destination https://work.ink/token
--- 2. Put that short link below as KEY_LINK
--- 3. Users visit KEY_LINK → generate token → paste it here
 -- Validation uses public endpoint: https://work.ink/_api/v2/token/isValid/{TOKEN}
 -- ─────────────────────────────────────────
-local KEY_LINK     = "https://work.ink/YOUR_LINK_HERE"   -- << replace with your work.ink short link
-local KEY_STORAGE  = "SpoofKey_v2"                       -- getgenv session unlock
+local KEY_LINK     = "https://work.ink/3fjA/over"
+local KEY_STORAGE  = "SpoofKey_v2"
 local ONE_TIME_KEY = false                              -- set true to call isValid with ?deleteToken=1
 
 local Config = getgenv().SpoofConfig
@@ -978,7 +975,6 @@ end
 
 -- ENTRY
 if getgenv()[KEY_STORAGE] then
-    -- already unlocked this session, re-validate quickly
     local stillValid = validateToken(getgenv()[KEY_STORAGE])
     if stillValid then
         buildMainUI()
