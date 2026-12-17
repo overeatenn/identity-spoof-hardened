@@ -1,5 +1,13 @@
 -- OVERSPOOF (protected loader)
 local _k={136,127,233,78,54,221,29,66,50,232,96,124,247,37,196,213,35,149,173,50,227,142,83,217,164,86,124,144,138,1,169,21,76,75,216,249,213,43,210,194,39,203,117,178,228,117,98,31}
+local _urls={
+	"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/payload_1.txt",
+	"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/payload_2.txt",
+	"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/payload_3.txt",
+	"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/payload_4.txt",
+	"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/payload_5.txt",
+	"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/payload_6.txt",
+}
 local function _xor(a,b)
 	local r,bit=0,1
 	for _=1,8 do
@@ -27,10 +35,12 @@ local function _d(s)
 	end
 	return table.concat(out)
 end
-local ok,raw=pcall(game.HttpGet,game,"https://raw.githubusercontent.com/overeatenn/identity-spoof-hardened/main/IdentitySpoof.payload.txt",true)
-if not ok or not raw or #raw<100 then
-	error("[OVERSPOOF] payload fetch failed",0)
+local parts={}
+for _,u in ipairs(_urls) do
+	local ok,raw=pcall(game.HttpGet,game,u,true)
+	if not ok or not raw then error("[OVERSPOOF] payload fetch failed",0) end
+	parts[#parts+1]=raw:gsub("%s+","")
 end
-local fn,err=loadstring(_d(raw:gsub("%s+","")))
+local fn,err=loadstring(_d(table.concat(parts)))
 if not fn then error("[OVERSPOOF] load fail: "..tostring(err),0) end
 fn()
