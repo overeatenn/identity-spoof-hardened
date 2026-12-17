@@ -1,6 +1,6 @@
 -- language: Luau, executor environment
--- Identity Spoof — Arena UI (hardened) + work.ink key system
--- clean dark theme · consistent palette
+-- OVERSPOOF — clean identity spoof + work.ink key system
+-- full redesign · smooth · rounded · key expiry
 
 getgenv().SpoofConfig = getgenv().SpoofConfig or {
     VictimId = 22375699,
@@ -11,7 +11,8 @@ getgenv().SpoofConfig = getgenv().SpoofConfig or {
 }
 
 local KEY_LINK     = "https://work.ink/3fjA/over"
-local KEY_STORAGE  = "SpoofKey_v2"
+local KEY_STORAGE  = "OverSpoofKey_v1"
+local KEY_DATA     = "OverSpoofKeyData_v1"
 local ONE_TIME_KEY = false
 
 local Config = getgenv().SpoofConfig
@@ -28,23 +29,30 @@ local SpoofedPlayer = LocalPlayer
 local TargetData, TargetAssets, CurrentCharacter, CharConn = nil, {}, nil, nil
 local UIVisible = true
 local EquippedLimiteds = {}
+local KeyExpiresAt = nil -- unix ms
 
--- single consistent palette
+-- clean single palette
 local C = {
-    bg      = Color3.fromRGB(18, 18, 22),
-    panel   = Color3.fromRGB(24, 24, 28),
-    elevated= Color3.fromRGB(30, 30, 36),
-    row     = Color3.fromRGB(28, 28, 34),
-    input   = Color3.fromRGB(22, 22, 26),
-    accent  = Color3.fromRGB(99, 102, 241),   -- soft indigo
-    accent2 = Color3.fromRGB(129, 140, 248),
-    on      = Color3.fromRGB(52, 211, 153),   -- soft green
-    off     = Color3.fromRGB(55, 55, 62),
-    danger  = Color3.fromRGB(239, 68, 68),
-    text    = Color3.fromRGB(245, 245, 247),
-    muted   = Color3.fromRGB(140, 140, 150),
-    stroke  = Color3.fromRGB(45, 45, 55),
+    bg       = Color3.fromRGB(16, 16, 20),
+    surface  = Color3.fromRGB(22, 22, 28),
+    elevated = Color3.fromRGB(28, 28, 36),
+    row      = Color3.fromRGB(26, 26, 34),
+    input    = Color3.fromRGB(20, 20, 26),
+    accent   = Color3.fromRGB(99, 102, 241),
+    accentH  = Color3.fromRGB(129, 140, 248),
+    success  = Color3.fromRGB(52, 211, 153),
+    danger   = Color3.fromRGB(248, 113, 113),
+    text     = Color3.fromRGB(248, 248, 252),
+    muted    = Color3.fromRGB(148, 148, 160),
+    stroke   = Color3.fromRGB(40, 40, 52),
 }
+
+local function tween(obj, props, t, style, dir)
+    local info = TweenInfo.new(t or 0.22, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out)
+    local tw = TweenService:Create(obj, info, props)
+    tw:Play()
+    return tw
+end
 
 local function httpGet(url)
     local ok, res = pcall(game.HttpGet, game, url, true)
@@ -52,15 +60,38 @@ local function httpGet(url)
 end
 
 local function validateToken(token)
-    if not token or token == "" then return false, "empty token" end
+    if not token or token == "" then return false, "empty token", nil end
     local url = "https://work.ink/_api/v2/token/isValid/" .. token
     if ONE_TIME_KEY then url = url .. "?deleteToken=1" end
     local raw = httpGet(url)
-    if not raw then return false, "request failed" end
+    if not raw then return false, "request failed", nil end
     local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
-    if not ok or type(data) ~= "table" then return false, "bad response" end
-    if data.valid == true then return true, data end
-    return false, "invalid or expired"
+    if not ok or type(data) ~= "table" then return false, "bad response", nil end
+    if data.valid == true then
+        local expires = data.info and data.info.expiresAfter or nil
+        return true, data, expires
+    end
+    return false, "invalid or expired", nil
+end
+
+local function formatTimeLeft(expiresMs)
+    if not expiresMs then return "no expiry" end
+    local now = DateTime.now().UnixTimestampMillis
+    local diff = math.floor((expiresMs - now) / 1000)
+    if diff <= 0 then return "expired" end
+    local h = math.floor(diff / 3600)
+    local m = math.floor((diff % 3600) / 60)
+    local s = diff % 60
+    if h > 24 then
+        local d = math.floor(h / 24)
+        return string.format("%dd %dh left", d, h % 24)
+    elseif h > 0 then
+        return string.format("%dh %dm left", h, m)
+    elseif m > 0 then
+        return string.format("%dm %ds left", m, s)
+    else
+        return string.format("%ds left", s)
+    end
 end
 
 local function getUserData(userId)
@@ -244,20 +275,20 @@ end)
 
 local function destroyOld()
     pcall(function()
-        local old = CoreGui:FindFirstChild("SpoofMarketplace")
-        if old then old:Destroy() end
-        local oldKey = CoreGui:FindFirstChild("SpoofKeyGate")
-        if oldKey then oldKey:Destroy() end
+        for _, name in ipairs({"SpoofMarketplace", "SpoofKeyGate", "OverSpoof", "OverSpoofKey"}) do
+            local old = CoreGui:FindFirstChild(name)
+            if old then old:Destroy() end
+        end
     end)
 end
 destroyOld()
 
 -- ─────────────────────────────────────────
--- KEY GATE (same clean style)
+-- KEY GATE
 -- ─────────────────────────────────────────
 local function createKeyGate(onSuccess)
     local KeyGui = Instance.new("ScreenGui")
-    KeyGui.Name = "SpoofKeyGate"
+    KeyGui.Name = "OverSpoofKey"
     KeyGui.ResetOnSpawn = false
     KeyGui.IgnoreGuiInset = true
     KeyGui.DisplayOrder = 1000
@@ -265,34 +296,40 @@ local function createKeyGate(onSuccess)
     if not KeyGui.Parent then KeyGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
     local Frame = Instance.new("Frame")
-    Frame.Size = UDim2.new(0, 340, 0, 270)
-    Frame.Position = UDim2.new(0.5, -170, 0.5, -135)
+    Frame.Size = UDim2.new(0, 360, 0, 300)
+    Frame.Position = UDim2.new(0.5, -180, 0.5, -150)
     Frame.BackgroundColor3 = C.bg
     Frame.BorderSizePixel = 0
+    Frame.BackgroundTransparency = 1
     Frame.Parent = KeyGui
-    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 16)
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = C.stroke
     stroke.Thickness = 1
+    stroke.Transparency = 1
     stroke.Parent = Frame
 
+    -- open animation
+    tween(Frame, {BackgroundTransparency = 0}, 0.35)
+    tween(stroke, {Transparency = 0}, 0.35)
+
     local Title = Instance.new("TextLabel")
-    Title.Size = UDim2.new(1, -24, 0, 26)
-    Title.Position = UDim2.new(0, 16, 0, 16)
+    Title.Size = UDim2.new(1, -32, 0, 28)
+    Title.Position = UDim2.new(0, 20, 0, 20)
     Title.BackgroundTransparency = 1
-    Title.Text = "KEY REQUIRED"
+    Title.Text = "OVERSPOOF"
     Title.TextColor3 = C.text
     Title.Font = Enum.Font.GothamBold
-    Title.TextSize = 14
+    Title.TextSize = 18
     Title.TextXAlignment = Enum.TextXAlignment.Left
     Title.Parent = Frame
 
     local Sub = Instance.new("TextLabel")
-    Sub.Size = UDim2.new(1, -24, 0, 32)
-    Sub.Position = UDim2.new(0, 16, 0, 44)
+    Sub.Size = UDim2.new(1, -32, 0, 36)
+    Sub.Position = UDim2.new(0, 20, 0, 52)
     Sub.BackgroundTransparency = 1
-    Sub.Text = "Visit the link, generate a token,\nthen paste it below."
+    Sub.Text = "Visit the link below, generate a token,\nthen paste it to unlock."
     Sub.TextColor3 = C.muted
     Sub.Font = Enum.Font.Gotham
     Sub.TextSize = 12
@@ -301,22 +338,22 @@ local function createKeyGate(onSuccess)
     Sub.Parent = Frame
 
     local LinkBox = Instance.new("TextBox")
-    LinkBox.Size = UDim2.new(1, -32, 0, 30)
-    LinkBox.Position = UDim2.new(0, 16, 0, 86)
+    LinkBox.Size = UDim2.new(1, -40, 0, 34)
+    LinkBox.Position = UDim2.new(0, 20, 0, 100)
     LinkBox.BackgroundColor3 = C.input
     LinkBox.BorderSizePixel = 0
     LinkBox.Text = KEY_LINK
-    LinkBox.TextColor3 = C.accent2
+    LinkBox.TextColor3 = C.accentH
     LinkBox.Font = Enum.Font.Gotham
-    LinkBox.TextSize = 11
+    LinkBox.TextSize = 12
     LinkBox.ClearTextOnFocus = false
     LinkBox.TextEditable = false
     LinkBox.Parent = Frame
-    Instance.new("UICorner", LinkBox).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", LinkBox).CornerRadius = UDim.new(0, 8)
 
     local KeyInput = Instance.new("TextBox")
-    KeyInput.Size = UDim2.new(1, -32, 0, 34)
-    KeyInput.Position = UDim2.new(0, 16, 0, 126)
+    KeyInput.Size = UDim2.new(1, -40, 0, 38)
+    KeyInput.Position = UDim2.new(0, 20, 0, 146)
     KeyInput.BackgroundColor3 = C.input
     KeyInput.BorderSizePixel = 0
     KeyInput.PlaceholderText = "paste token here"
@@ -324,34 +361,37 @@ local function createKeyGate(onSuccess)
     KeyInput.Text = ""
     KeyInput.TextColor3 = C.text
     KeyInput.Font = Enum.Font.Gotham
-    KeyInput.TextSize = 13
+    KeyInput.TextSize = 14
     KeyInput.ClearTextOnFocus = false
     KeyInput.Parent = Frame
-    Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 8)
 
     local Status = Instance.new("TextLabel")
-    Status.Size = UDim2.new(1, -32, 0, 18)
-    Status.Position = UDim2.new(0, 16, 0, 168)
+    Status.Size = UDim2.new(1, -40, 0, 18)
+    Status.Position = UDim2.new(0, 20, 0, 194)
     Status.BackgroundTransparency = 1
     Status.Text = ""
     Status.TextColor3 = C.danger
     Status.Font = Enum.Font.Gotham
-    Status.TextSize = 11
+    Status.TextSize = 12
     Status.TextXAlignment = Enum.TextXAlignment.Left
     Status.Parent = Frame
 
     local Submit = Instance.new("TextButton")
-    Submit.Size = UDim2.new(1, -32, 0, 36)
-    Submit.Position = UDim2.new(0, 16, 0, 196)
+    Submit.Size = UDim2.new(1, -40, 0, 40)
+    Submit.Position = UDim2.new(0, 20, 0, 224)
     Submit.BackgroundColor3 = C.accent
     Submit.BorderSizePixel = 0
     Submit.Text = "UNLOCK"
     Submit.TextColor3 = C.text
     Submit.Font = Enum.Font.GothamBold
-    Submit.TextSize = 13
+    Submit.TextSize = 14
     Submit.AutoButtonColor = false
     Submit.Parent = Frame
-    Instance.new("UICorner", Submit).CornerRadius = UDim.new(0, 7)
+    Instance.new("UICorner", Submit).CornerRadius = UDim.new(0, 10)
+
+    Submit.MouseEnter:Connect(function() tween(Submit, {BackgroundColor3 = C.accentH}, 0.15) end)
+    Submit.MouseLeave:Connect(function() tween(Submit, {BackgroundColor3 = C.accent}, 0.15) end)
 
     local function tryUnlock()
         local entered = KeyInput.Text:gsub("%s+", "")
@@ -363,12 +403,16 @@ local function createKeyGate(onSuccess)
         Status.Text = "validating..."
         Status.TextColor3 = C.muted
         task.spawn(function()
-            local valid, info = validateToken(entered)
+            local valid, info, expires = validateToken(entered)
             if valid then
                 getgenv()[KEY_STORAGE] = entered
+                getgenv()[KEY_DATA] = {expires = expires}
+                KeyExpiresAt = expires
                 Status.Text = "unlocked"
-                Status.TextColor3 = C.on
-                task.wait(0.4)
+                Status.TextColor3 = C.success
+                task.wait(0.45)
+                tween(Frame, {BackgroundTransparency = 1}, 0.25)
+                task.wait(0.25)
                 KeyGui:Destroy()
                 onSuccess()
             else
@@ -385,11 +429,11 @@ local function createKeyGate(onSuccess)
 end
 
 -- ─────────────────────────────────────────
--- MAIN UI
+-- MAIN UI — OVERSPOOF
 -- ─────────────────────────────────────────
 local function buildMainUI()
     local ScreenGui = Instance.new("ScreenGui")
-    ScreenGui.Name = "SpoofMarketplace"
+    ScreenGui.Name = "OverSpoof"
     ScreenGui.ResetOnSpawn = false
     ScreenGui.IgnoreGuiInset = true
     ScreenGui.DisplayOrder = 999
@@ -397,46 +441,76 @@ local function buildMainUI()
     if not ScreenGui.Parent then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
     local Main = Instance.new("Frame")
-    Main.Size = UDim2.new(0, 360, 0, 520)
-    Main.Position = UDim2.new(1, -380, 0.5, -260)
+    Main.Size = UDim2.new(0, 380, 0, 560)
+    Main.Position = UDim2.new(1, -400, 0.5, -280)
     Main.BackgroundColor3 = C.bg
     Main.BorderSizePixel = 0
     Main.ClipsDescendants = true
+    Main.BackgroundTransparency = 1
     Main.Parent = ScreenGui
-    Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 16)
 
     local stroke = Instance.new("UIStroke")
     stroke.Color = C.stroke
     stroke.Thickness = 1
+    stroke.Transparency = 1
     stroke.Parent = Main
+
+    tween(Main, {BackgroundTransparency = 0}, 0.35)
+    tween(stroke, {Transparency = 0}, 0.35)
 
     -- header
     local Header = Instance.new("Frame")
-    Header.Size = UDim2.new(1, 0, 0, 42)
-    Header.BackgroundColor3 = C.panel
+    Header.Size = UDim2.new(1, 0, 0, 52)
+    Header.BackgroundColor3 = C.surface
     Header.BorderSizePixel = 0
     Header.Parent = Main
 
     local Title = Instance.new("TextLabel")
-    Title.Size = UDim2.new(1, -48, 1, 0)
-    Title.Position = UDim2.new(0, 16, 0, 0)
+    Title.Size = UDim2.new(1, -60, 1, 0)
+    Title.Position = UDim2.new(0, 18, 0, 0)
     Title.BackgroundTransparency = 1
-    Title.Text = "IDENTITY SPOOF"
+    Title.Text = "OVERSPOOF"
     Title.TextColor3 = C.text
     Title.Font = Enum.Font.GothamBold
-    Title.TextSize = 13
+    Title.TextSize = 16
     Title.TextXAlignment = Enum.TextXAlignment.Left
     Title.Parent = Header
 
     local CloseBtn = Instance.new("TextButton")
-    CloseBtn.Size = UDim2.new(0, 32, 0, 32)
-    CloseBtn.Position = UDim2.new(1, -36, 0, 5)
+    CloseBtn.Size = UDim2.new(0, 36, 0, 36)
+    CloseBtn.Position = UDim2.new(1, -42, 0, 8)
     CloseBtn.BackgroundTransparency = 1
     CloseBtn.Text = "×"
     CloseBtn.TextColor3 = C.muted
     CloseBtn.Font = Enum.Font.GothamBold
-    CloseBtn.TextSize = 18
+    CloseBtn.TextSize = 22
     CloseBtn.Parent = Header
+
+    -- key expiry badge
+    local ExpiryLabel = Instance.new("TextLabel")
+    ExpiryLabel.Size = UDim2.new(1, -36, 0, 18)
+    ExpiryLabel.Position = UDim2.new(0, 18, 0, 54)
+    ExpiryLabel.BackgroundTransparency = 1
+    ExpiryLabel.Text = "key · " .. formatTimeLeft(KeyExpiresAt)
+    ExpiryLabel.TextColor3 = C.muted
+    ExpiryLabel.Font = Enum.Font.Gotham
+    ExpiryLabel.TextSize = 11
+    ExpiryLabel.TextXAlignment = Enum.TextXAlignment.Left
+    ExpiryLabel.Parent = Main
+
+    -- live update expiry every second
+    task.spawn(function()
+        while ScreenGui.Parent do
+            ExpiryLabel.Text = "key · " .. formatTimeLeft(KeyExpiresAt)
+            if KeyExpiresAt and DateTime.now().UnixTimestampMillis > KeyExpiresAt then
+                ExpiryLabel.TextColor3 = C.danger
+            else
+                ExpiryLabel.TextColor3 = C.muted
+            end
+            task.wait(1)
+        end
+    end)
 
     -- drag
     local dragging, dragStart, startPos
@@ -457,27 +531,27 @@ local function buildMainUI()
 
     -- tabs
     local TabBar = Instance.new("Frame")
-    TabBar.Size = UDim2.new(1, -24, 0, 32)
-    TabBar.Position = UDim2.new(0, 12, 0, 52)
-    TabBar.BackgroundColor3 = C.panel
+    TabBar.Size = UDim2.new(1, -36, 0, 36)
+    TabBar.Position = UDim2.new(0, 18, 0, 78)
+    TabBar.BackgroundColor3 = C.surface
     TabBar.BorderSizePixel = 0
     TabBar.Parent = Main
-    Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 7)
+    Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 10)
 
     local function makeTab(text, xScale)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0.5, -4, 1, -4)
-        b.Position = UDim2.new(xScale, 2, 0, 2)
+        b.Size = UDim2.new(0.5, -6, 1, -6)
+        b.Position = UDim2.new(xScale, 3, 0, 3)
         b.BackgroundColor3 = Color3.fromRGB(0,0,0)
         b.BackgroundTransparency = 1
         b.BorderSizePixel = 0
         b.Text = text
         b.TextColor3 = C.muted
         b.Font = Enum.Font.GothamBold
-        b.TextSize = 11
+        b.TextSize = 12
         b.AutoButtonColor = false
         b.Parent = TabBar
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
         return b
     end
 
@@ -488,14 +562,14 @@ local function buildMainUI()
     SpoofTab.TextColor3 = C.text
 
     local SpoofPage = Instance.new("Frame")
-    SpoofPage.Size = UDim2.new(1, -24, 0, 420)
-    SpoofPage.Position = UDim2.new(0, 12, 0, 92)
+    SpoofPage.Size = UDim2.new(1, -36, 0, 420)
+    SpoofPage.Position = UDim2.new(0, 18, 0, 124)
     SpoofPage.BackgroundTransparency = 1
     SpoofPage.Parent = Main
 
     local LimitedsPage = Instance.new("Frame")
-    LimitedsPage.Size = UDim2.new(1, -24, 0, 420)
-    LimitedsPage.Position = UDim2.new(0, 12, 0, 92)
+    LimitedsPage.Size = UDim2.new(1, -36, 0, 420)
+    LimitedsPage.Position = UDim2.new(0, 18, 0, 124)
     LimitedsPage.BackgroundTransparency = 1
     LimitedsPage.Visible = false
     LimitedsPage.Parent = Main
@@ -508,12 +582,12 @@ local function buildMainUI()
         lab.Text = label
         lab.TextColor3 = C.muted
         lab.Font = Enum.Font.Gotham
-        lab.TextSize = 10
+        lab.TextSize = 11
         lab.TextXAlignment = Enum.TextXAlignment.Left
         lab.Parent = parent
 
         local box = Instance.new("TextBox")
-        box.Size = UDim2.new(1, 0, 0, 32)
+        box.Size = UDim2.new(1, 0, 0, 36)
         box.Position = UDim2.new(0, 0, 0, y + 16)
         box.BackgroundColor3 = C.input
         box.BorderSizePixel = 0
@@ -522,89 +596,96 @@ local function buildMainUI()
         box.PlaceholderColor3 = C.muted
         box.TextColor3 = C.text
         box.Font = Enum.Font.Gotham
-        box.TextSize = 12
+        box.TextSize = 13
         box.ClearTextOnFocus = false
         box.Parent = parent
-        Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", box).CornerRadius = UDim.new(0, 9)
         return box
     end
 
     local IdBox = addInput(SpoofPage, 0, "USER ID / USERNAME", "id or name", tostring(Config.VictimId))
-    local HelperBox = addInput(SpoofPage, 58, "HELPER (empty = you)", "player name", Config.HelperName)
+    local HelperBox = addInput(SpoofPage, 64, "HELPER (empty = you)", "player name", Config.HelperName)
 
     local function makeBtn(parent, x, y, w, text, bg)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0, w, 0, 30)
+        b.Size = UDim2.new(0, w, 0, 34)
         b.Position = UDim2.new(0, x, 0, y)
         b.BackgroundColor3 = bg
         b.BorderSizePixel = 0
         b.Text = text
         b.TextColor3 = C.text
         b.Font = Enum.Font.GothamMedium
-        b.TextSize = 11
+        b.TextSize = 12
         b.AutoButtonColor = false
         b.Parent = parent
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
         return b
     end
 
-    local PremBtn = makeBtn(SpoofPage, 0, 124, 90, "PREMIUM", Config.Premium and C.on or C.off)
-    local VerBtn  = makeBtn(SpoofPage, 98, 124, 90, "VERIFIED", Config.Verified and C.on or C.off)
-    local ApplyBtn = makeBtn(SpoofPage, 196, 124, 140, "APPLY", C.accent)
+    local PremBtn = makeBtn(SpoofPage, 0, 134, 100, "PREMIUM", Config.Premium and C.success or C.elevated)
+    local VerBtn  = makeBtn(SpoofPage, 110, 134, 100, "VERIFIED", Config.Verified and C.success or C.elevated)
+    local ApplyBtn = makeBtn(SpoofPage, 220, 134, 124, "APPLY", C.accent)
+
+    PremBtn.MouseEnter:Connect(function() if not Config.Premium then tween(PremBtn, {BackgroundColor3 = C.row}, 0.12) end end)
+    PremBtn.MouseLeave:Connect(function() if not Config.Premium then tween(PremBtn, {BackgroundColor3 = C.elevated}, 0.12) end end)
+    VerBtn.MouseEnter:Connect(function() if not Config.Verified then tween(VerBtn, {BackgroundColor3 = C.row}, 0.12) end end)
+    VerBtn.MouseLeave:Connect(function() if not Config.Verified then tween(VerBtn, {BackgroundColor3 = C.elevated}, 0.12) end end)
+    ApplyBtn.MouseEnter:Connect(function() tween(ApplyBtn, {BackgroundColor3 = C.accentH}, 0.12) end)
+    ApplyBtn.MouseLeave:Connect(function() tween(ApplyBtn, {BackgroundColor3 = C.accent}, 0.12) end)
 
     local statePrem, stateVer = Config.Premium, Config.Verified
     PremBtn.MouseButton1Click:Connect(function()
         statePrem = not statePrem
         Config.Premium = statePrem
-        PremBtn.BackgroundColor3 = statePrem and C.on or C.off
+        PremBtn.BackgroundColor3 = statePrem and C.success or C.elevated
     end)
     VerBtn.MouseButton1Click:Connect(function()
         stateVer = not stateVer
         Config.Verified = stateVer
-        VerBtn.BackgroundColor3 = stateVer and C.on or C.off
+        VerBtn.BackgroundColor3 = stateVer and C.success or C.elevated
     end)
 
     local MarketLab = Instance.new("TextLabel")
     MarketLab.Size = UDim2.new(1, 0, 0, 14)
-    MarketLab.Position = UDim2.new(0, 0, 0, 166)
+    MarketLab.Position = UDim2.new(0, 0, 0, 180)
     MarketLab.BackgroundTransparency = 1
     MarketLab.Text = "ASSETS"
     MarketLab.TextColor3 = C.muted
     MarketLab.Font = Enum.Font.Gotham
-    MarketLab.TextSize = 10
+    MarketLab.TextSize = 11
     MarketLab.TextXAlignment = Enum.TextXAlignment.Left
     MarketLab.Parent = SpoofPage
 
     local Scroller = Instance.new("ScrollingFrame")
-    Scroller.Size = UDim2.new(1, 0, 0, 200)
-    Scroller.Position = UDim2.new(0, 0, 0, 184)
-    Scroller.BackgroundColor3 = C.panel
+    Scroller.Size = UDim2.new(1, 0, 0, 190)
+    Scroller.Position = UDim2.new(0, 0, 0, 198)
+    Scroller.BackgroundColor3 = C.surface
     Scroller.BorderSizePixel = 0
     Scroller.ScrollBarThickness = 3
     Scroller.ScrollBarImageColor3 = C.stroke
     Scroller.CanvasSize = UDim2.new(0, 0, 0, 0)
     Scroller.Parent = SpoofPage
-    Instance.new("UICorner", Scroller).CornerRadius = UDim.new(0, 7)
+    Instance.new("UICorner", Scroller).CornerRadius = UDim.new(0, 10)
 
     local ListLayout = Instance.new("UIListLayout")
-    ListLayout.Padding = UDim.new(0, 3)
+    ListLayout.Padding = UDim.new(0, 4)
     ListLayout.Parent = Scroller
 
     local Status = Instance.new("TextLabel")
     Status.Size = UDim2.new(1, 0, 0, 18)
-    Status.Position = UDim2.new(0, 0, 1, -22)
+    Status.Position = UDim2.new(0, 0, 1, -20)
     Status.BackgroundTransparency = 1
     Status.Text = "ready"
     Status.TextColor3 = C.muted
     Status.Font = Enum.Font.Gotham
-    Status.TextSize = 11
+    Status.TextSize = 12
     Status.TextXAlignment = Enum.TextXAlignment.Left
     Status.Parent = SpoofPage
 
-    local ReapplyBtn = makeBtn(SpoofPage, 0, 394, 100, "RE-APPLY", C.off)
-    local ClearBtn   = makeBtn(SpoofPage, 108, 394, 100, "STRIP", C.danger)
+    local ReapplyBtn = makeBtn(SpoofPage, 0, 400, 110, "RE-APPLY", C.elevated)
+    local ClearBtn   = makeBtn(SpoofPage, 120, 400, 110, "STRIP", C.danger)
 
-    -- limiteds
+    -- limiteds helpers
     local function equipLimited(assetId, name)
         local char = CurrentCharacter or LocalPlayer.Character
         if not char then Status.Text = "no character" return false end
@@ -656,36 +737,36 @@ local function buildMainUI()
         end
         for _, entry in ipairs(entries) do
             local row = Instance.new("Frame")
-            row.Size = UDim2.new(1, -2, 0, 34)
+            row.Size = UDim2.new(1, -4, 0, 38)
             row.BackgroundColor3 = C.row
             row.BorderSizePixel = 0
             row.Parent = parentScroll
-            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
 
             local n = Instance.new("TextLabel")
-            n.Size = UDim2.new(1, -88, 1, 0)
+            n.Size = UDim2.new(1, -90, 1, 0)
             n.Position = UDim2.new(0, 12, 0, 0)
             n.BackgroundTransparency = 1
             n.Text = entry.name
             n.TextColor3 = C.text
             n.Font = Enum.Font.Gotham
-            n.TextSize = 11
+            n.TextSize = 12
             n.TextXAlignment = Enum.TextXAlignment.Left
             n.TextTruncate = Enum.TextTruncate.AtEnd
             n.Parent = row
 
             local b = Instance.new("TextButton")
-            b.Size = UDim2.new(0, 68, 0, 24)
-            b.Position = UDim2.new(1, -76, 0.5, -12)
-            b.BackgroundColor3 = C.on
+            b.Size = UDim2.new(0, 72, 0, 26)
+            b.Position = UDim2.new(1, -80, 0.5, -13)
+            b.BackgroundColor3 = C.success
             b.BorderSizePixel = 0
             b.Text = "EQUIP"
             b.TextColor3 = C.text
             b.Font = Enum.Font.GothamBold
-            b.TextSize = 10
+            b.TextSize = 11
             b.AutoButtonColor = false
             b.Parent = row
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
 
             b.MouseButton1Click:Connect(function()
                 equipLimited(entry.id, entry.name)
@@ -695,14 +776,14 @@ local function buildMainUI()
                     Status.Text = "equipped " .. entry.name
                 else
                     b.Text = "EQUIP"
-                    b.BackgroundColor3 = C.on
+                    b.BackgroundColor3 = C.success
                     if not Status.Text:find("failed") then Status.Text = "unequipped " .. entry.name end
                 end
             end)
         end
-        parentScroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 4)
+        parentScroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
         layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            parentScroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 4)
+            parentScroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
         end)
     end
 
@@ -712,12 +793,12 @@ local function buildMainUI()
     LimLab.Text = "LIMITEDS"
     LimLab.TextColor3 = C.muted
     LimLab.Font = Enum.Font.Gotham
-    LimLab.TextSize = 10
+    LimLab.TextSize = 11
     LimLab.TextXAlignment = Enum.TextXAlignment.Left
     LimLab.Parent = LimitedsPage
 
     local LimScroll = Instance.new("ScrollingFrame")
-    LimScroll.Size = UDim2.new(1, 0, 1, -20)
+    LimScroll.Size = UDim2.new(1, 0, 1, -22)
     LimScroll.Position = UDim2.new(0, 0, 0, 18)
     LimScroll.BackgroundTransparency = 1
     LimScroll.BorderSizePixel = 0
@@ -727,7 +808,7 @@ local function buildMainUI()
     LimScroll.Parent = LimitedsPage
 
     local LimLayout = Instance.new("UIListLayout")
-    LimLayout.Padding = UDim.new(0, 3)
+    LimLayout.Padding = UDim.new(0, 4)
     LimLayout.Parent = LimScroll
 
     local PopularLimiteds = {
@@ -811,50 +892,50 @@ local function buildMainUI()
         end
         for _, asset in ipairs(TargetAssets) do
             local row = Instance.new("Frame")
-            row.Size = UDim2.new(1, -4, 0, 32)
+            row.Size = UDim2.new(1, -6, 0, 36)
             row.BackgroundColor3 = C.row
             row.BorderSizePixel = 0
             row.Parent = Scroller
-            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
 
             local n = Instance.new("TextLabel")
-            n.Size = UDim2.new(1, -68, 1, 0)
+            n.Size = UDim2.new(1, -70, 1, 0)
             n.Position = UDim2.new(0, 12, 0, 0)
             n.BackgroundTransparency = 1
             n.Text = asset.name or "Asset"
             n.TextColor3 = C.text
             n.Font = Enum.Font.Gotham
-            n.TextSize = 11
+            n.TextSize = 12
             n.TextXAlignment = Enum.TextXAlignment.Left
             n.TextTruncate = Enum.TextTruncate.AtEnd
             n.Parent = row
 
             local t = Instance.new("TextButton")
-            t.Size = UDim2.new(0, 48, 0, 22)
-            t.Position = UDim2.new(1, -56, 0.5, -11)
-            t.BackgroundColor3 = C.on
+            t.Size = UDim2.new(0, 52, 0, 24)
+            t.Position = UDim2.new(1, -60, 0.5, -12)
+            t.BackgroundColor3 = C.success
             t.BorderSizePixel = 0
             t.Text = "ON"
             t.TextColor3 = C.text
             t.Font = Enum.Font.GothamBold
-            t.TextSize = 10
+            t.TextSize = 11
             t.AutoButtonColor = false
             t.Parent = row
-            Instance.new("UICorner", t).CornerRadius = UDim.new(0, 5)
+            Instance.new("UICorner", t).CornerRadius = UDim.new(0, 7)
 
             Config.SelectedAssets[asset.id] = true
             t.MouseButton1Click:Connect(function()
                 local on = not (Config.SelectedAssets[asset.id] ~= false)
                 Config.SelectedAssets[asset.id] = on
                 t.Text = on and "ON" or "OFF"
-                t.BackgroundColor3 = on and C.on or C.danger
+                t.BackgroundColor3 = on and C.success or C.danger
                 if CurrentCharacter then applySelectedAppearance(CurrentCharacter) end
             end)
         end
-        Scroller.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 4)
+        Scroller.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 6)
     end
     ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-        Scroller.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 4)
+        Scroller.CanvasSize = UDim2.new(0, 0, 0, ListLayout.AbsoluteContentSize.Y + 6)
     end)
 
     ApplyBtn.MouseButton1Click:Connect(function()
@@ -903,6 +984,8 @@ local function buildMainUI()
 
     CloseBtn.MouseButton1Click:Connect(function()
         UIVisible = false
+        tween(Main, {BackgroundTransparency = 1}, 0.2)
+        task.wait(0.2)
         Main.Visible = false
     end)
 
@@ -910,21 +993,31 @@ local function buildMainUI()
         if gp then return end
         if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert then
             UIVisible = not UIVisible
-            Main.Visible = UIVisible
+            if UIVisible then
+                Main.Visible = true
+                Main.BackgroundTransparency = 1
+                tween(Main, {BackgroundTransparency = 0}, 0.25)
+            else
+                tween(Main, {BackgroundTransparency = 1}, 0.2)
+                task.wait(0.2)
+                Main.Visible = false
+            end
         end
     end)
 
     if SpoofedPlayer.Character then CurrentCharacter = SpoofedPlayer.Character end
-    print("[Identity Spoof] unlocked — RightControl / Insert")
+    print("[OVERSPOOF] unlocked — RightControl / Insert")
 end
 
 -- ENTRY
 if getgenv()[KEY_STORAGE] then
-    local stillValid = validateToken(getgenv()[KEY_STORAGE])
+    local stillValid, _, expires = validateToken(getgenv()[KEY_STORAGE])
     if stillValid then
+        KeyExpiresAt = expires or (getgenv()[KEY_DATA] and getgenv()[KEY_DATA].expires)
         buildMainUI()
     else
         getgenv()[KEY_STORAGE] = nil
+        getgenv()[KEY_DATA] = nil
         createKeyGate(buildMainUI)
     end
 else
