@@ -300,18 +300,12 @@ local function createKeyGate(onSuccess)
     KeyGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
     local okParent = pcall(function()
-        if gethui then
-            KeyGui.Parent = gethui()
-        else
-            KeyGui.Parent = CoreGui
-        end
+        if gethui then KeyGui.Parent = gethui() else KeyGui.Parent = CoreGui end
     end)
     if not okParent or not KeyGui.Parent then
         pcall(function() KeyGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end)
     end
-    if not KeyGui.Parent then
-        KeyGui.Parent = LocalPlayer.PlayerGui
-    end
+    if not KeyGui.Parent then KeyGui.Parent = LocalPlayer.PlayerGui end
     print("[OVERSPOOF] key gate parent:", KeyGui.Parent and KeyGui.Parent.Name)
 
     local Frame = Instance.new("Frame")
@@ -457,18 +451,12 @@ local function buildMainUI()
     ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
     local okParent = pcall(function()
-        if gethui then
-            ScreenGui.Parent = gethui()
-        else
-            ScreenGui.Parent = CoreGui
-        end
+        if gethui then ScreenGui.Parent = gethui() else ScreenGui.Parent = CoreGui end
     end)
     if not okParent or not ScreenGui.Parent then
         pcall(function() ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end)
     end
-    if not ScreenGui.Parent then
-        ScreenGui.Parent = LocalPlayer.PlayerGui
-    end
+    if not ScreenGui.Parent then ScreenGui.Parent = LocalPlayer.PlayerGui end
     print("[OVERSPOOF] main ui parent:", ScreenGui.Parent and ScreenGui.Parent.Name)
 
     local Main = Instance.new("Frame")
@@ -862,17 +850,17 @@ local function buildMainUI()
     local PopularLimiteds = {
         {name = "Dominus Empyreus", id = 21070012},
         {name = "Dominus Frigidus", id = 48545806},
-        {name = "Dominus Infernus", id = 31158367},
-        {name = "Dominus Astra", id = 16206807},
+        {name = "Dominus Infernus", id = 31101391},
+        {name = "Dominus Astra", id = 162067148},
         {name = "Dominus Aureus", id = 138932314},
         {name = "Dominus Messor", id = 64444871},
         {name = "Dominus Rex", id = 250395631},
+        {name = "Lord of the Federation", id = 88885069},
         {name = "Valkyrie Helm", id = 1365767},
-        {name = "Emerald Valkyrie", id = 118847028},
-        {name = "Sparkle Time Valkyrie", id = 1402447985},
+        {name = "Emerald Valkyrie", id = 2830437685},
         {name = "Blackvalk", id = 124730194},
         {name = "Domino Crown", id = 1031429},
-        {name = "Red Domino Crown", id = 8336570},
+        {name = "Red Domino Crown", id = 42211680},
         {name = "Sparkle Time Fedora", id = 1285307},
         {name = "Purple Sparkle Time Fedora", id = 63043890},
         {name = "Black Sparkle Time Fedora", id = 259423244},
@@ -887,16 +875,16 @@ local function buildMainUI()
         {name = "Bling $$ Necklace", id = 1286491},
         {name = "Eerie Pumpkin Head", id = 1158038},
         {name = "The Void Star", id = 1125510},
+        {name = "Rainbow Shaggy", id = 64082730},
+        {name = "Shaggy", id = 20573078},
         {name = "Fiery Horns of the Netherworld", id = 215718515},
         {name = "Poisoned Horns of the Toxic Wasteland", id = 1744060292},
         {name = "Frozen Horns of the Frigid Planes", id = 74891470},
         {name = "Black Iron Horns", id = 628771505},
         {name = "Silver King of the Night", id = 439945661},
         {name = "Black Iron King of the Night", id = 439946249},
-        {name = "Lord of the Federation", id = 88885069},
-        {name = "Rainbow Shaggy", id = 4765720},
-        {name = "Shaggy", id = 4765728},
         {name = "Thor's Stormbreaker", id = 2988783812},
+        {name = "Sparkle Time Valkyrie", id = 1402447985},
     }
 
     buildLimitedsList(LimScroll, LimLayout, PopularLimiteds)
